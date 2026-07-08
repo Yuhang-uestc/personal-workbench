@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>刷题题库</title>
+    <style>
+        body { max-width: 1100px; margin: 30px auto; font-family: sans-serif; }
+        .filter-bar { margin-bottom: 20px; padding: 15px; background: #f5f7fa; border-radius: 8px; }
+        .filter-bar select, .filter-bar button { padding: 6px 12px; margin-right: 10px; }
+        .add-btn { background: #67c23a; color: white; border: none; border-radius: 4px; cursor: pointer; }
+        table { width: 100%; border-collapse: collapse; }
+        th, td { padding: 10px; border: 1px solid #eee; text-align: left; font-size: 14px; }
+        .edit-btn { background: #409eff; color: white; border: none; padding: 4px 8px; border-radius: 4px; cursor: pointer; margin-right: 5px; }
+        .del-btn { background: #f56c6c; color: white; border: none; padding: 4px 8px; border-radius: 4px; cursor: pointer; }
+        .tag { display: inline-block; padding: 2px 6px; background: #ecf5ff; color: #409eff; border-radius: 4px; font-size: 12px; }
+        .correct { color: #67c23a; }
+        .wrong { color: #f56c6c; }
+        /* 弹窗样式 */
+        .modal {
+            display: none; position: fixed; top: 50%; left: 50%;
+            transform: translate(-50%, -50%); background: white;
+            padding: 25px; border-radius: 8px; box-shadow: 0 0 20px rgba(0,0,0,0.1);
+            z-index: 100; width: 500px; max-height: 90vh; overflow-y: auto;
+        }
+        .mask { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.3); z-index: 99; }
+        .modal input, .modal select, .modal textarea {
+            width: 100%; padding: 8px; margin: 5px 0 15px 0; border: 1px solid #ddd; border-radius: 4px; box-sizing: border-box;
+        }
+        .modal textarea { min-height: 80px; resize: vertical; }
+        .modal h4 { margin-top: 0; }
+    </style>
+</head>
+<body>
+    <h2>刷题题库</h2>
+
+    <!-- 筛选栏 -->
+    <div class="filter-bar">
+        <select id="filterSource">
+            <option value="">全部来源</option>
+            <option value="LeetCode">LeetCode</option>
+            <option value="洛谷">洛谷</option>
+            <option value="教材课后题">教材课后题</option>
+            <option value="其他">其他</option>
+        </select>
+        <select id="filterDifficulty">
+            <option value="">全部难度</option>
+            <option value="简单">简单</option>
+            <option value="中等">中等</option>
+            <option value="困难">困难</option>
+        </select>
+        <select id="filterCorrect">
+            <option value="">全部状态</option>
+            <option value="1">已做对</option>
+            <option value="0">做错/错题</option>
+        </select>
+        <button onclick="loadProblems()">查询</button>
+        <button class="add-btn" onclick="openModal()">新增题目</button>
+    </div>
+
+    <!-- 题目列表 -->
+    <table>
+        <thead>
+            <tr>
+                <th>ID</th>
+                <th>题目名称</th>
+                <th>来源</th>
+                <th>难度</th>
+                <th>标签</th>
+                <th>状态</th>
+                <th>操作</th>
+            </tr>
+        </thead>
+        <tbody id="problemList"></tbody>
+    </table>
+
+    <!-- 新增/编辑弹窗 -->
+    <div class="mask" id="mask" onclick="closeModal()"></div>
+    <div class="modal" id="modal">
+        <h4 id="modalTitle">新增刷题记录</h4>
+        <input type="hidden" id="editId">
+        <label>题目名称</label>
+        <input type="text" id="title" placeholder="请输入题目名称">
+        <label>题目来源</label>
+        <select id="source">
+            <option value="LeetCode">LeetCode</option>
+            <option value="洛谷">洛谷</option>
+            <option value="教材课后题">教材课后题</option>
+            <option value="其他">其他</option>
+        </select>
+        <label>难度</label>
+        <select id="difficulty">
+            <option value="简单">简单</option>
+            <option value="中等">中等</option>
+            <option value="困难">困难</option>
+        </select>
+        <label>题型标签（多个用逗号分隔）</label>
+        <input type="text" id="tag" placeholder="例如：动态规划,数组">
+        <label>是否做对</label>
+        <select id="isCorrect">
+            <option value="1">做对了</option>
+            <option value="0">做错了</option>
+        </select>
+        <label>题解思路/代码</label>
+        <textarea id="solution" placeholder="写下你的题解或代码"></textarea>
+        <label>错误原因/复盘</label>
+        <textarea id="wrongReason" placeholder="错题的话写下原因和复盘"></textarea>
+        <button onclick="submitForm()">确认提交</button>
+        <button onclick="closeModal()">取消</button>
+    </div>
+
+    <script>
+        const baseUrl = 'http://127.0.0.1:5000'
+
+        // 页面加载获取列表
+        window.onload = function() {
+            loadProblems()
+        }
+
+        // 加载题目列表
+        function loadProblems() {
+            // 获取筛选条件
+            const source = document.getElementById('filterSource').value
+            const difficulty = document.getElementById('filterDifficulty').value
+            const isCorrect = document.getElementById('filterCorrect').value
+
+            // 拼接url参数
+            let url = baseUrl + '/api/problems'
+            let params = []
+            if (source) params.push(`source=${source}`)
+            if (difficulty) params.push(`difficulty=${difficulty}`)
+            if (isCorrect) params.push(`is_correct=${isCorrect}`)
+            if (params.length > 0) url += '?' + params.join('&')
+
+            fetch(url)
+                .then(res => res.json())
+                .then(res => {
+                    if (res.code === 200) {
+                        renderList(res.data)
+                    } else {
+                        alert(res.msg)
+                    }
+                })
+        }
+
+        // 渲染列表
+        function renderList(data) {
+            const tbody = document.getElementById('problemList')
+            tbody.innerHTML = ''
+            data.forEach(item => {
+                const tr = document.createElement('tr')
+                const statusText = item.is_correct === 1 ? 
+                    '<span class="correct">已做对</span>' : 
+                    '<span class="wrong">错题</span>'
+                
+                tr.innerHTML = `
+                    <td>${item.id}</td>
+                    <td>${item.title}</td>
+                    <td>${item.source || '-'}</td>
+                    <td>${item.difficulty}</td>
+                    <td>${item.tag ? `<span class="tag">${item.tag}</span>` : '-'}</td>
+                    <td>${statusText}</td>
+                    <td>
+                        <button class="edit-btn" onclick="editProblem(${item.id})">编辑</button>
+                        <button class="del-btn" onclick="deleteProblem(${item.id})">删除</button>
+                    </td>
+                `
+                tbody.appendChild(tr)
+            })
+        }
+
+        // 打开弹窗（新增模式）
+        function openModal() {
+            document.getElementById('modalTitle').innerText = '新增刷题记录'
+            document.getElementById('editId').value = ''
+            // 清空表单
+            document.getElementById('title').value = ''
+            document.getElementById('source').value = 'LeetCode'
+            document.getElementById('difficulty').value = '简单'
+            document.getElementById('tag').value = ''
+            document.getElementById('isCorrect').value = '1'
+            document.getElementById('solution').value = ''
+            document.getElementById('wrongReason').value = ''
+            
+            document.getElementById('mask').style.display = 'block'
+            document.getElementById('modal').style.display = 'block'
+        }
+
+        // 编辑：先获取详情再打开弹窗
+        function editProblem(id) {
+            fetch(baseUrl + '/api/problem/' + id)
+                .then(res => res.json())
+                .then(res => {
+                    if (res.code === 200) {
+                        const item = res.data
+                        document.getElementById('modalTitle').innerText = '编辑刷题记录'
+                        document.getElementById('editId').value = item.id
+                        document.getElementById('title').value = item.title
+                        document.getElementById('source').value = item.source
+                        document.getElementById('difficulty').value = item.difficulty
+                        document.getElementById('tag').value = item.tag
+                        document.getElementById('isCorrect').value = item.is_correct
+                        document.getElementById('solution').value = item.solution || ''
+                        document.getElementById('wrongReason').value = item.wrong_reason || ''
+                        
+                        document.getElementById('mask').style.display = 'block'
+                        document.getElementById('modal').style.display = 'block'
+                    }
+                })
+        }
+
+        // 关闭弹窗
+        function closeModal() {
+            document.getElementById('mask').style.display = 'none'
+            document.getElementById('modal').style.display = 'none'
+        }
+
+        // 提交表单（新增或编辑）
+        function submitForm() {
+            const id = document.getElementById('editId').value
+            const data = {
+                title: document.getElementById('title').value,
+                source: document.getElementById('source').value,
+                difficulty: document.getElementById('difficulty').value,
+                tag: document.getElementById('tag').value,
+                is_correct: parseInt(document.getElementById('isCorrect').value),
+                solution: document.getElementById('solution').value,
+                wrong_reason: document.getElementById('wrongReason').value
+            }
+
+            let url, method
+            if (id) {
+                // 编辑模式
+                url = baseUrl + '/api/problem/' + id
+                method = 'PUT'
+            } else {
+                // 新增模式
+                url = baseUrl + '/api/problem'
+                method = 'POST'
+            }
+
+            fetch(url, {
+                method: method,
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(data)
+            })
+            .then(res => res.json())
+            .then(res => {
+                alert(res.msg)
+                if (res.code === 200) {
+                    closeModal()
+                    loadProblems()
+                }
+            })
+        }
+
+        // 删除记录
+        function deleteProblem(id) {
+            if (!confirm('确定要删除这条记录吗？')) return
+            fetch(baseUrl + '/api/problem/' + id, { method: 'DELETE' })
+                .then(res => res.json())
+                .then(res => {
+                    alert(res.msg)
+                    if (res.code === 200) loadProblems()
+                })
+        }
+    </script>
+</body>
+</html>
